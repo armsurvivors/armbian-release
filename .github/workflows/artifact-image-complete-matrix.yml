@@ -75,10 +75,6 @@ jobs:
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
 
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
-
       # prepare and output with the date. there are two so we can be independent regarding GH release name vs REVISION
       - name: "Prepare date-based release outputs"
         id: prepare-date-outputs
@@ -289,10 +285,6 @@ jobs:
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
 
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
-
       # Login to ghcr.io, for later uploading rootfs to ghcr.io
       - name: Docker Login to GitHub Container Registry
         uses: docker/login-action@v4
@@ -367,10 +359,6 @@ jobs:
 
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
-
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
 
       # Login to ghcr.io, for later uploading rootfs to ghcr.io
       - name: Docker Login to GitHub Container Registry
@@ -447,10 +435,6 @@ jobs:
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
 
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
-
       # Login to ghcr.io, for later uploading rootfs to ghcr.io
       - name: Docker Login to GitHub Container Registry
         uses: docker/login-action@v4
@@ -525,10 +509,6 @@ jobs:
 
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
-
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
 
       # Login to ghcr.io, for later uploading rootfs to ghcr.io
       - name: Docker Login to GitHub Container Registry
@@ -605,10 +585,6 @@ jobs:
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
 
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
-
       # Login to ghcr.io, for later uploading rootfs to ghcr.io
       - name: Docker Login to GitHub Container Registry
         uses: docker/login-action@v4
@@ -683,10 +659,6 @@ jobs:
     name: ${{ matrix.desc || 'Empty I1' }} # <-- HERE: Chunk number.
     runs-on: ${{ matrix.runs_on }}
     steps:
-
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
 
       # Login to ghcr.io, we'll be downloading a lot from ghcr.io
       - name: Docker Login to GitHub Container Registry
@@ -786,10 +758,6 @@ jobs:
     name: ${{ matrix.desc || 'Empty I2' }} # <-- HERE: Chunk number.
     runs-on: ${{ matrix.runs_on }}
     steps:
-
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
 
       # Login to ghcr.io, we'll be downloading a lot from ghcr.io
       - name: Docker Login to GitHub Container Registry
@@ -903,10 +871,6 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y reprepro
           fi
-
-      # Install pigz on build host so Docker pulls are much faster
-      - name: Install pigz
-        run: sudo apt-get install -y pigz || true # do not fail
 
       # Login to ghcr.io, for later uploading rootfs to ghcr.io
       - name: Docker Login to GitHub Container Registry
