@@ -9,8 +9,13 @@ on:
     - cron: '0 2 * * *' # Scheduled runs every day at 2am UTC
   workflow_dispatch:
     inputs:
+      profile:
+        description: 'Profile: which targets file, images, apt repo publishing, release tag prefix (userpatches/gha/gha_config.yaml)'
+        required: true
+        options: [ 'default', 'mike-mekotronics' ]
+        type: choice
       skipImages:
-        description: 'Skip building images? no = build images, yes = skip images'
+        description: 'Skip building images? no = build images, yes = skip images (only for profiles with images "input"; the others always build images)'
         required: true
         options: [ 'yes' , 'no' ]
         type: choice
@@ -52,7 +57,7 @@ env:
   USERPATCHES_DIR: "" # folder inside USERPATCHES_REPOSITORY
 
   # Armbian envs. Adjust to your needs.
-  # OCI_TARGET_BASE: "ghcr.io/${{ github.repository }}/" # This is picked up by the Docker launcher automatically. It does _not_ override the targets.yaml during info resolution.
+  # OCI_PATH: "${{ github.repository }}" # artifacts in ghcr.io/<repo>; forwarded into the build container. It does _not_ override the targets.yaml during info resolution.
   DOCKER_ARMBIAN_BASE_COORDINATE_PREFIX: "ghcr.io/armsurvivors/armbian-release:armbian-" # Use Docker image in same repo
   DOCKER_SKIP_UPDATE: "yes" # Do not apt update/install/requirements/etc during Dockerfile build, trust DOCKER_ARMBIAN_BASE_COORDINATE_PREFIX's images are up-to-date
 
@@ -60,14 +65,14 @@ env:
   EXTRA_PARAMS_ALL_BUILDS: "SHARE_LOG=yes ${{ github.event.inputs.extraParamsAllBuilds }}"
 
   # Added to every image build arguments.
-  EXTRA_PARAMS_IMAGE: "'DONT_BUILD_ARTIFACTS=any' COMPRESS_OUTPUTIMAGE=zst SHOW_DEBIAN=yes SKIP_CUSTOM_REPO=${{github.event.inputs.skipCustomRepo}}" # IMAGE_VERSION is individually added at the build step.
+  EXTRA_PARAMS_IMAGE: "'DONT_BUILD_ARTIFACTS=any' COMPRESS_OUTPUTIMAGE=zst SHOW_DEBIAN=yes" # SKIP_CUSTOM_REPO is added at the build step, unless the target sets it.
   EXTRA_PARAMS_ARTIFACT: "" # not used currently
   EXTRA_PARAMS_IMAGE_ARTIFACT: "MEMOIZE_TTL_FORCE=86400"
   EXTRA_PARAMS_REPO: "MEMOIZE_TTL_FORCE=86400"
 jobs:
 
   matrix_prep:
-    name: "JSON matrix: 5/2 :: 5 artifact chunks, 2 image chunks"
+    name: "JSON matrix ${{ github.event.inputs.profile || 'default' }}: 5/2 :: 5 artifact chunks, 2 image chunks"
     if: ${{ github.repository_owner == 'armsurvivors' }}
     runs-on: [ "self-hosted", "Linux", 'armbian', "matrix-prepare" ]
     steps:
@@ -75,11 +80,52 @@ jobs:
       #- name: Runner clean
       #  uses: armbian/actions/runner-clean@main
 
+      # Resolve the profile (from gha_config.yaml) into outputs. Scheduled runs have no inputs: first profile.
+      - name: "Resolve profile ${{ github.event.inputs.profile || 'default' }}"
+        id: profile
+        env:
+          PROFILE: "${{ github.event.inputs.profile || 'default' }}"
+          SKIP_IMAGES_INPUT: "${{ github.event.inputs.skipImages || 'yes' }}"
+        run: |
+          case "${PROFILE}" in
+
+            "default")
+              targets_filename="targets.yaml"
+              images="input"
+              publish_repo="yes"
+              release_prefix=""
+              release_latest="true"
+              ;;
+
+            "mike-mekotronics")
+              targets_filename="targets-mike-mekotronics.yaml"
+              images="yes"
+              publish_repo="no"
+              release_prefix="meko-"
+              release_latest="false"
+              ;;
+
+            *)
+              echo "::error::Unknown profile '${PROFILE}'"
+              exit 1
+              ;;
+          esac
+          skip_images="no"
+          if [ "${images}" = "input" ]; then skip_images="${SKIP_IMAGES_INPUT}"; fi # no double brackets: Jinja delimiters
+          {
+            echo "profile=${PROFILE}"
+            echo "targets_filename=${targets_filename}"
+            echo "skip_images=${skip_images}"
+            echo "publish_repo=${publish_repo}"
+            echo "release_prefix=${release_prefix}"
+            echo "release_latest=${release_latest}"
+          } | tee -a "${GITHUB_OUTPUT}"
+
       # prepare and output with the date. there are two so we can be independent regarding GH release name vs REVISION
       - name: "Prepare date-based release outputs"
         id: prepare-date-outputs
         run: |
-          echo "images_release=$(date +%y.%m.%d)-${{ github.run_number }}" >> $GITHUB_OUTPUT
+          echo "images_release=${{ steps.profile.outputs.release_prefix }}$(date +%y.%m.%d)-${{ github.run_number }}" >> $GITHUB_OUTPUT
           echo "revision_release=$(date +%y.%m.%d)-${{ github.run_number }}" >> $GITHUB_OUTPUT
 
       # cleanup the place where we will clone the userpatches repo, to avoid git going insane and cleaning everything later
@@ -147,8 +193,8 @@ jobs:
             MATRIX_IMAGE_CHUNKS=2 \
             BETA=${{ github.event.inputs.nightly || 'yes' }} \
             CHECK_OCI=${{ github.event.inputs.checkOci || 'yes' }} \
-            TARGETS_FILENAME=targets.yaml \
-            SKIP_IMAGES=${{ github.event.inputs.skipImages || 'yes' }}
+            TARGETS_FILENAME=${{ steps.profile.outputs.targets_filename }} \
+            SKIP_IMAGES=${{ steps.profile.outputs.skip_images }}
 
       - name: "Logs: ${{ steps.prepare-matrix.outputs.logs_url }}"
         run: |
@@ -180,19 +226,24 @@ jobs:
           name: oci-positive-${{ github.run_number }} # named by run_number
           path: cache/oci/positive
 
+      # Create the (empty) GH Release; image jobs upload into it. The tag is per run, so it never exists yet.
       - name: Prepare GH Release
-        uses: "marvinpinto/action-automatic-releases@latest" # @TODO this is outdated, needs replacement. Also it deletes the release if it already exists, which is not what we want. Might be necessary to move the tag.
-        if: ${{ github.event.inputs.skipImages == 'no' }} # this action deletes the release, so if skipping images, skip this too
+        uses: softprops/action-gh-release@v2
+        if: ${{ steps.profile.outputs.skip_images == 'no' }}
         with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          automatic_release_tag: "${{ steps.prepare-date-outputs.outputs.images_release }}"
+          tag_name: "${{ steps.prepare-date-outputs.outputs.images_release }}"
+          target_commitish: "${{ github.sha }}"
+          name: "Images ${{ steps.prepare-date-outputs.outputs.images_release }}"
           prerelease: false
-          title: "Images ${{ steps.prepare-date-outputs.outputs.images_release }}"
+          make_latest: "${{ steps.profile.outputs.release_latest }}"
 
     outputs:
       # not related to matrix
       build-sha1: ${{ steps.latest-commit.outputs.sha1 }}
       images_release: ${{ steps.prepare-date-outputs.outputs.images_release }}
+      profile: ${{ steps.profile.outputs.profile }}
+      publish_repo: ${{ steps.profile.outputs.publish_repo }}
+      release_latest: ${{ steps.profile.outputs.release_latest }}
       revision_release: ${{ steps.prepare-date-outputs.outputs.revision_release }}
 
 # template file: 150.per-chunk-artifacts_prep-outputs.yaml
@@ -717,8 +768,13 @@ jobs:
 
       - name: ${{matrix.desc}}
         id: build-one-image
+        env:
+          INVOCATION: "${{ matrix.invocation }}"
         run: |
-          bash ./compile.sh ${{ matrix.invocation }} ${{env.EXTRA_PARAMS_ALL_BUILDS}} ${{env.EXTRA_PARAMS_IMAGE_ARTIFACT}} ${{env.EXTRA_PARAMS_IMAGE}} OUTPUT_IMAGES_ONLY=yes
+          # The skipCustomRepo input only applies when the target doesn't set SKIP_CUSTOM_REPO itself (later params win).
+          skip_custom_repo="SKIP_CUSTOM_REPO=${{ github.event.inputs.skipCustomRepo || 'no' }}"
+          case "${INVOCATION}" in *"SKIP_CUSTOM_REPO="*) skip_custom_repo="" ;; esac # no double brackets: Jinja delimiters
+          bash ./compile.sh ${{ matrix.invocation }} ${{env.EXTRA_PARAMS_ALL_BUILDS}} ${{env.EXTRA_PARAMS_IMAGE_ARTIFACT}} ${{env.EXTRA_PARAMS_IMAGE}} ${skip_custom_repo} OUTPUT_IMAGES_ONLY=yes
 
       - name: "Logs: ${{ steps.build-one-image.outputs.logs_url }}"
         if: always()
@@ -732,6 +788,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.matrix_prep.outputs.images_release }}
+          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
           files: |
             output/images/*.zst
 
@@ -741,6 +798,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.matrix_prep.outputs.images_release }}
+          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
           files: |
             output/images/*.zst
 
@@ -816,8 +874,13 @@ jobs:
 
       - name: ${{matrix.desc}}
         id: build-one-image
+        env:
+          INVOCATION: "${{ matrix.invocation }}"
         run: |
-          bash ./compile.sh ${{ matrix.invocation }} ${{env.EXTRA_PARAMS_ALL_BUILDS}} ${{env.EXTRA_PARAMS_IMAGE_ARTIFACT}} ${{env.EXTRA_PARAMS_IMAGE}} OUTPUT_IMAGES_ONLY=yes
+          # The skipCustomRepo input only applies when the target doesn't set SKIP_CUSTOM_REPO itself (later params win).
+          skip_custom_repo="SKIP_CUSTOM_REPO=${{ github.event.inputs.skipCustomRepo || 'no' }}"
+          case "${INVOCATION}" in *"SKIP_CUSTOM_REPO="*) skip_custom_repo="" ;; esac # no double brackets: Jinja delimiters
+          bash ./compile.sh ${{ matrix.invocation }} ${{env.EXTRA_PARAMS_ALL_BUILDS}} ${{env.EXTRA_PARAMS_IMAGE_ARTIFACT}} ${{env.EXTRA_PARAMS_IMAGE}} ${skip_custom_repo} OUTPUT_IMAGES_ONLY=yes
 
       - name: "Logs: ${{ steps.build-one-image.outputs.logs_url }}"
         if: always()
@@ -831,6 +894,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.matrix_prep.outputs.images_release }}
+          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
           files: |
             output/images/*.zst
 
@@ -840,6 +904,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.matrix_prep.outputs.images_release }}
+          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
           files: |
             output/images/*.zst
 
@@ -855,7 +920,7 @@ jobs:
   publish-debs-to-repo:
     name: "publish debs to repo"
     runs-on: [ "self-hosted", "Linux", 'armbian', "debs-to-repo" ]
-    if: ${{ !failure() && !cancelled() && (github.event.inputs.targetsFilterInclude == '') }} # eg: run if dependencies worked. See https://github.com/orgs/community/discussions/45058#discussioncomment-4817378
+    if: ${{ !failure() && !cancelled() && (github.event.inputs.targetsFilterInclude == '') && (needs.matrix_prep.outputs.publish_repo == 'yes') }} # only for profiles with publish_repo; run if dependencies worked. See https://github.com/orgs/community/discussions/45058#discussioncomment-4817378
     needs: [ "matrix_prep", "all-artifacts-ready" ]
     steps:
       # Prepare dependencies.
