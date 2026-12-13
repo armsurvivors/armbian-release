@@ -787,7 +787,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: "${{ needs.matrix_prep.outputs.images_release }}"
         run: |
-          bash userpatches/gha/gh-release.sh upload "${RELEASE_TAG}" output/images/*.zst
+          shopt -s nullglob # the README is optional (EXT=rkdvlploader); without it the glob just vanishes
+          bash userpatches/gha/gh-release.sh upload "${RELEASE_TAG}" output/images/*.zst output/images/*.README.flashing.txt
 
       - name: Cleanup output images
         if: always()
@@ -881,7 +882,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: "${{ needs.matrix_prep.outputs.images_release }}"
         run: |
-          bash userpatches/gha/gh-release.sh upload "${RELEASE_TAG}" output/images/*.zst
+          shopt -s nullglob # the README is optional (EXT=rkdvlploader); without it the glob just vanishes
+          bash userpatches/gha/gh-release.sh upload "${RELEASE_TAG}" output/images/*.zst output/images/*.README.flashing.txt
 
       - name: Cleanup output images
         if: always()
