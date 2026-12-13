@@ -226,16 +226,16 @@ jobs:
           name: oci-positive-${{ github.run_number }} # named by run_number
           path: cache/oci/positive
 
-      # Create the (empty) GH Release; image jobs upload into it. The tag is per run, so it never exists yet.
+      # Create the (empty) GH Release; image jobs upload into it. The tag is per run, so it never exists yet. gh, with retries: gh-release.sh.
       - name: Prepare GH Release
-        uses: softprops/action-gh-release@v2
         if: ${{ steps.profile.outputs.skip_images == 'no' }}
-        with:
-          tag_name: "${{ steps.prepare-date-outputs.outputs.images_release }}"
-          target_commitish: "${{ github.sha }}"
-          name: "Images ${{ steps.prepare-date-outputs.outputs.images_release }}"
-          prerelease: false
-          make_latest: "${{ steps.profile.outputs.release_latest }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: "${{ steps.prepare-date-outputs.outputs.images_release }}"
+          RELEASE_LATEST: "${{ steps.profile.outputs.release_latest }}"
+        run: |
+          bash userpatches/gha/gh-release.sh create "${RELEASE_TAG}" "${{ github.sha }}" "Images ${RELEASE_TAG}" "${RELEASE_LATEST}"
 
     outputs:
       # not related to matrix
@@ -243,7 +243,6 @@ jobs:
       images_release: ${{ steps.prepare-date-outputs.outputs.images_release }}
       profile: ${{ steps.profile.outputs.profile }}
       publish_repo: ${{ steps.profile.outputs.publish_repo }}
-      release_latest: ${{ steps.profile.outputs.release_latest }}
       revision_release: ${{ steps.prepare-date-outputs.outputs.revision_release }}
 
 # template file: 150.per-chunk-artifacts_prep-outputs.yaml
@@ -702,7 +701,7 @@ jobs:
 
   "build-images-chunk-1": # templated "build-images-chunk-1"
     needs: [ "matrix_prep", "all-artifacts-and-repo-ready" ]
-    timeout-minutes: 60
+    timeout-minutes: 120 # the build, plus gh-release.sh's upload retries
     if: ${{ !failure() && !cancelled() && ( github.repository_owner == 'armsurvivors' ) && ( needs.matrix_prep.outputs.images-chunk-not-empty-1 == 'yes' ) }} # <-- HERE: Chunk number.
     strategy:
       fail-fast: false # let other jobs try to complete if one fails
@@ -781,26 +780,14 @@ jobs:
         run: |
           echo "Logs: ${{ steps.build-one-image.outputs.logs_url }}"
 
-      # @TODO lets upload to GHR release ourselves instead of this shit
-      - name: Release ${{ matrix.board }}
-        id: release1
-        continue-on-error: true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.matrix_prep.outputs.images_release }}
-          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
-          files: |
-            output/images/*.zst
-
-      - name: Release ${{ matrix.board }} (retry if 1st failed)
-        id: release2
-        if: ${{ steps.release1.outcome == 'failure'}}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.matrix_prep.outputs.images_release }}
-          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
-          files: |
-            output/images/*.zst
+      # Upload into the GH Release the prepare job created; gh, with retries and backoff: gh-release.sh.
+      - name: Release ${{ matrix.name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: "${{ needs.matrix_prep.outputs.images_release }}"
+        run: |
+          bash userpatches/gha/gh-release.sh upload "${RELEASE_TAG}" output/images/*.zst
 
       - name: Cleanup output images
         if: always()
@@ -808,7 +795,7 @@ jobs:
           rm -rfv output/images userpatches/VERSION
   "build-images-chunk-2": # templated "build-images-chunk-2"
     needs: [ "matrix_prep", "all-artifacts-and-repo-ready" ]
-    timeout-minutes: 60
+    timeout-minutes: 120 # the build, plus gh-release.sh's upload retries
     if: ${{ !failure() && !cancelled() && ( github.repository_owner == 'armsurvivors' ) && ( needs.matrix_prep.outputs.images-chunk-not-empty-2 == 'yes' ) }} # <-- HERE: Chunk number.
     strategy:
       fail-fast: false # let other jobs try to complete if one fails
@@ -887,26 +874,14 @@ jobs:
         run: |
           echo "Logs: ${{ steps.build-one-image.outputs.logs_url }}"
 
-      # @TODO lets upload to GHR release ourselves instead of this shit
-      - name: Release ${{ matrix.board }}
-        id: release1
-        continue-on-error: true
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.matrix_prep.outputs.images_release }}
-          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
-          files: |
-            output/images/*.zst
-
-      - name: Release ${{ matrix.board }} (retry if 1st failed)
-        id: release2
-        if: ${{ steps.release1.outcome == 'failure'}}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.matrix_prep.outputs.images_release }}
-          make_latest: ${{ needs.matrix_prep.outputs.release_latest }}
-          files: |
-            output/images/*.zst
+      # Upload into the GH Release the prepare job created; gh, with retries and backoff: gh-release.sh.
+      - name: Release ${{ matrix.name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: "${{ needs.matrix_prep.outputs.images_release }}"
+        run: |
+          bash userpatches/gha/gh-release.sh upload "${RELEASE_TAG}" output/images/*.zst
 
       - name: Cleanup output images
         if: always()
