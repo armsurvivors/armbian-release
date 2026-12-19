@@ -1067,32 +1067,32 @@ jobs:
           rm -fv /opt/armbian_repo/armbian-next.asc
           gpg --batch --export --output /opt/armbian_repo/armbian-next.asc --armor "${{ steps.import_gpg.outputs.keyid }}"
 
-
-      - name: Deploy nginx and setup for serving the repo over http 8081
-        run: |
-          if [ ! -e /usr/sbin/nginx ]; then
-            sudo apt-get update
-            sudo apt-get install -y nginx-full
-          fi
-          cat <<EOF | sudo tee /etc/nginx/sites-enabled/armbian_repo.conf
-          server {
-            listen 8081;
-            access_log /var/log/nginx/repo-access.log;
-            error_log /var/log/nginx/repo-error.log;
-            location / {
-              root /opt/armbian_repo;
-              autoindex on;
-            }
-            location ~ /(.*)/conf {
-              deny all;
-            }
-            location ~ /(.*)/db {
-              deny all;
-            }
-          }
-          EOF
-          sudo nginx -t
-          sudo systemctl restart nginx
+      # The repo in /opt/armbian_repo is served by an external server; no nginx on the runner anymore.
+      #- name: Deploy nginx and setup for serving the repo over http 8081
+      #  run: |
+      #    if [ ! -e /usr/sbin/nginx ]; then
+      #      sudo apt-get update
+      #      sudo apt-get install -y nginx-full
+      #    fi
+      #    cat <<EOF | sudo tee /etc/nginx/sites-enabled/armbian_repo.conf
+      #    server {
+      #      listen 8081;
+      #      access_log /var/log/nginx/repo-access.log;
+      #      error_log /var/log/nginx/repo-error.log;
+      #      location / {
+      #        root /opt/armbian_repo;
+      #        autoindex on;
+      #      }
+      #      location ~ /(.*)/conf {
+      #        deny all;
+      #      }
+      #      location ~ /(.*)/db {
+      #        deny all;
+      #      }
+      #    }
+      #    EOF
+      #    sudo nginx -t
+      #    sudo systemctl restart nginx
 
       - name: Run the OCI-tagging script
         id: run-scripts-oci-tagging
