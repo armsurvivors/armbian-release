@@ -157,14 +157,3 @@ jobs:
             ghcr.io/${{ github.repository }}:armbian-ubuntu-noble-amd64-latest \
             ghcr.io/${{ github.repository }}:armbian-ubuntu-noble-arm64-latest
           docker buildx imagetools inspect ghcr.io/${{ github.repository }}:armbian-ubuntu-noble-latest
-
-  keepalive:
-    if: ${{ github.repository_owner == 'armbian' }}
-    name: Keep Alive
-    needs: join-arches
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: gautamkrishnar/keepalive-workflow@v2
-        with:
-          use_api: true
